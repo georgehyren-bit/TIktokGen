@@ -9,6 +9,23 @@ out
 desktop_app/dist
 desktop_app/build
 *.spec
+build/
+dist/
+
+# Python caches
+__pycache__/
+*.py[cod]
+desktop_app/**/__pycache__/
+
+# Generated media/output
+generated/
+tmp_assets/
+public/generated/*.mp4
+*.mp4
+*.webm
+
+# Local workspace files
+*.code-workspace
 
 # Extracted ffmpeg binaries (keep local)
 vendor/ffmpeg/bin/
