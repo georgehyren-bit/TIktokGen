@@ -1,5 +1,5 @@
 #define MyAppName "TikTokVideoGen"
-#define MyAppVersion "1.0.1"
+#define MyAppVersion "1.0.2"
 #define MyAppExeName "TikTokVideoGen.exe"
 
 [Setup]
@@ -18,7 +18,7 @@ CloseApplications=yes
 RestartApplications=yes
 
 [Files]
-Source: "..\dist\TikTokVideoGen\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\desktop_app\dist\TikTokVideoGen\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
