@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,6 +43,44 @@ def is_newer(latest: str, current: str) -> bool:
     return _version_tuple(latest) > _version_tuple(current)
 
 
+def fetch_latest_manifest(manifest_url: str) -> ReleaseInfo:
+    url = (manifest_url or '').strip()
+    if not url:
+        raise RuntimeError('Update manifest URL is not configured.')
+
+    req = urllib.request.Request(
+        url,
+        headers={
+            'Accept': 'application/json',
+            'User-Agent': 'TikTokVideoGen-Updater',
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode('utf-8', errors='ignore')
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f'Update manifest request failed (HTTP {e.code}): {url}') from e
+    except urllib.error.URLError as e:
+        raise RuntimeError(f'Could not reach update manifest URL: {url}') from e
+
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise RuntimeError('Invalid update manifest: expected JSON object.')
+
+    version = _parse_version(str(data.get('version') or ''))
+    asset_url = str(data.get('url') or '').strip()
+    asset_name = str(data.get('asset_name') or '').strip()
+
+    if not version:
+        raise RuntimeError('Invalid update manifest: missing version.')
+    if not asset_url:
+        raise RuntimeError('Invalid update manifest: missing url.')
+    if not asset_name:
+        asset_name = f'TikTokVideoGenSetup-{version}.exe'
+
+    return ReleaseInfo(version=version, asset_name=asset_name, asset_url=asset_url)
+
+
 def fetch_latest_release(repo: str) -> ReleaseInfo:
     owner_repo = (repo or '').strip().rstrip('/')
     if owner_repo.lower().endswith('.git'):
@@ -57,8 +97,18 @@ def fetch_latest_release(repo: str) -> ReleaseInfo:
             'User-Agent': 'TikTokVideoGen-Updater',
         },
     )
-    with urllib.request.urlopen(req, timeout=20) as r:
-        raw = r.read().decode('utf-8', errors='ignore')
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            raw = r.read().decode('utf-8', errors='ignore')
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise RuntimeError(
+                f'GitHub update source not found for "{owner_repo}" (HTTP 404). '
+                'Ensure the repo is public and has a published Release, or set UPDATE_MANIFEST_URL.'
+            ) from e
+        raise RuntimeError(f'GitHub update check failed (HTTP {e.code}) for "{owner_repo}".') from e
+    except urllib.error.URLError as e:
+        raise RuntimeError('Could not reach GitHub to check updates.') from e
 
     data = json.loads(raw)
     tag = data.get('tag_name') or data.get('name') or ''
@@ -91,7 +141,12 @@ def fetch_latest_release(repo: str) -> ReleaseInfo:
     return ReleaseInfo(version=version or '0.0.0', asset_name=asset_name, asset_url=asset_url)
 
 
-def download_installer(url: str, *, dest_dir: Path | None = None) -> Path:
+def download_installer(
+    url: str,
+    *,
+    dest_dir: Path | None = None,
+    progress_cb: Callable[[int, int | None], None] | None = None,
+) -> Path:
     paths.ensure_dirs()
     if dest_dir is None:
         dest_dir = paths.app_data_dir() / 'updates'
@@ -106,6 +161,7 @@ def download_installer(url: str, *, dest_dir: Path | None = None) -> Path:
 
     filename = f'TikTokVideoGenSetup-{ts}.exe'
     dest = dest_dir / filename
+    temp_dest = dest.with_suffix('.download')
 
     req = urllib.request.Request(
         dl_url,
@@ -113,10 +169,39 @@ def download_installer(url: str, *, dest_dir: Path | None = None) -> Path:
             'User-Agent': 'TikTokVideoGen-Updater',
         },
     )
-    with urllib.request.urlopen(req, timeout=120) as r:
-        data = r.read()
+    with urllib.request.urlopen(req, timeout=30) as r:
+        total: int | None = None
+        cl = r.headers.get('Content-Length')
+        if cl:
+            try:
+                parsed = int(cl)
+                if parsed > 0:
+                    total = parsed
+            except Exception:
+                total = None
 
-    dest.write_bytes(data)
+        received = 0
+        with temp_dest.open('wb') as f:
+            while True:
+                chunk = r.read(1024 * 256)
+                if not chunk:
+                    break
+                f.write(chunk)
+                received += len(chunk)
+                if progress_cb is not None:
+                    progress_cb(received, total)
+
+    if temp_dest.stat().st_size <= 0:
+        try:
+            temp_dest.unlink(missing_ok=True)
+        except Exception:
+            pass
+        raise RuntimeError('Installer download failed: received empty file.')
+
+    if progress_cb is not None:
+        progress_cb(temp_dest.stat().st_size, temp_dest.stat().st_size)
+
+    temp_dest.replace(dest)
     return dest
 
 
@@ -128,11 +213,19 @@ def run_installer(installer_path: Path) -> None:
     if not p.exists():
         raise FileNotFoundError(str(p))
 
+    log_path = paths.app_data_dir() / 'logs' / f'installer_{int(time.time())}.log'
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+
     cmd = [
         str(p),
+        '/SP-',
         '/VERYSILENT',
         '/SUPPRESSMSGBOXES',
+        '/CLOSEAPPLICATIONS',
+        '/FORCECLOSEAPPLICATIONS',
+        '/RESTARTAPPLICATIONS',
         '/NORESTART',
+        f'/LOG={str(log_path)}',
     ]
 
     kwargs = {

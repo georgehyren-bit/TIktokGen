@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env.local
+.env.*.local
+
+# Desktop app build artifacts
+desktop_app/dist
+desktop_app/build
+*.spec
+
+# Extracted ffmpeg binaries (keep local)
+vendor/ffmpeg/bin/
+vendor/ffmpeg/_extract_tmp/
+

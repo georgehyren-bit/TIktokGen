@@ -1,0 +1,4 @@
+﻿platformdirs>=4.2.0
+py7zr>=0.21.0
+ttkbootstrap>=1.10.1
+pyinstaller>=6.3.0

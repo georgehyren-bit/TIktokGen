@@ -14,6 +14,8 @@ Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\{#MyAppExeName}
+CloseApplications=yes
+RestartApplications=yes
 
 [Files]
 Source: "..\dist\TikTokVideoGen\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -23,3 +25,4 @@ Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent
